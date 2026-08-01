@@ -1,5 +1,8 @@
 # eosl.lifecycle — hardware end-of-life data for Ansible
 
+[![ci](https://github.com/EOSL-AI/ansible-eosl/actions/workflows/ci.yml/badge.svg)](https://github.com/EOSL-AI/ansible-eosl/actions/workflows/ci.yml)
+[![licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue.svg)](LICENSE)
+
 Answer one question from a playbook, down to the part number: **is this hardware still supported by
 its manufacturer, and when does that stop?**
 
