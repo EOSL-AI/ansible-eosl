@@ -1,0 +1,74 @@
+---
+# Audit a whole inventory against vendor lifecycle data in one HTTP request.
+#
+# Run:  ansible-playbook -i inventory.ini examples/audit-inventory.yml
+#
+# Two plays: gather models from the devices, then check them all at once from the control node.
+# The check is deliberately separated so it runs once for the fleet rather than once per host.
+
+- name: Gather model numbers from network devices
+  hosts: switches
+  gather_facts: false
+  tasks:
+    - name: Collect hardware facts
+      cisco.ios.ios_facts:
+        gather_subset: hardware
+
+- name: Check every gathered model against EOSL.ai
+  hosts: localhost
+  gather_facts: false
+  vars:
+    # Fail the run when anything is already past end of service life. Set false to report only.
+    fail_on_unsupported: true
+  tasks:
+    - name: Look up lifecycle status for every distinct model in the fleet
+      eosl.lifecycle.part_info:
+        part_numbers: >-
+          {{ groups['switches'] | map('extract', hostvars, 'ansible_net_model')
+             | select('string') | unique | list }}
+      register: audit
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg: >-
+          {{ audit.summary.counts.total }} distinct models —
+          {{ audit.summary.counts.unsupported }} past end of service life,
+          {{ audit.summary.counts.supported }} still supported,
+          {{ audit.summary.counts.active }} with no end of life announced,
+          {{ audit.summary.counts.not_found }} not tracked.
+
+    - name: Detail for anything past vendor support, with the bulletin backing it
+      ansible.builtin.debug:
+        msg: >-
+          {{ item }} — support ended {{ audit.parts[item].end_of_service_life }}
+          ({{ audit.parts[item].family }}) — {{ audit.parts[item].source_url }}
+      loop: "{{ audit.summary.unsupported_part_numbers }}"
+
+    # "Not tracked" is NOT "fine". Surface it separately so it is never read as a clean result.
+    - name: Models this database does not track — verify these yourself
+      ansible.builtin.debug:
+        msg: "{{ audit.unmatched }}"
+      when: audit.unmatched | length > 0
+
+    - name: Write a CSV report
+      ansible.builtin.copy:
+        dest: ./eosl-audit.csv
+        content: |
+          part_number,vendor,family,status,end_of_sale,end_of_service_life,source_url
+          {% for part, rec in audit.parts.items() %}
+          {% if rec %}
+          {{ part }},{{ rec.vendor }},"{{ rec.family }}",{{ rec.status }},{{ rec.end_of_sale or '' }},{{ rec.end_of_service_life or '' }},{{ rec.source_url or '' }}
+          {% else %}
+          {{ part }},,,not_tracked,,,
+          {% endif %}
+          {% endfor %}
+        mode: "0644"
+
+    - name: Fail if unsupported hardware is present
+      ansible.builtin.fail:
+        msg: >-
+          {{ audit.summary.counts.unsupported }} model(s) are past vendor end of service life:
+          {{ audit.summary.unsupported_part_numbers | join(', ') }}
+      when:
+        - fail_on_unsupported
+        - audit.summary.counts.unsupported > 0

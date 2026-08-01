@@ -1,0 +1,8 @@
+---
+# Minimum supported ansible-core. 2.15 is the oldest release still receiving fixes at time of
+# writing, and nothing here uses newer plugin API surface.
+requires_ansible: ">=2.15.0"
+
+action_groups:
+  eosl:
+    - part_info

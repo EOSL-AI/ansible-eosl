@@ -1,0 +1,36 @@
+---
+# Ansible Galaxy collection metadata.
+#
+# Changing `namespace` also requires updating the FQCN in README.md and examples/, and the
+# `ansible_collections.eosl.lifecycle.plugins.module_utils` imports in plugins/ — those must match
+# the namespace or nothing loads.
+namespace: eosl
+name: lifecycle
+version: 1.0.0
+readme: README.md
+authors:
+  - EOSL.ai <hello@eosl.ai>
+description: >-
+  Source-backed enterprise hardware end-of-life and end-of-service-life data for Ansible. Resolves
+  part numbers against the EOSL.ai database and returns end-of-sale and end-of-service-life dates
+  with the manufacturer's own bulletin URL behind each one.
+license:
+  - GPL-3.0-or-later
+tags:
+  - networking
+  - infrastructure
+  - eol
+  - eosl
+  - lifecycle
+  - compliance
+  - audit
+  - hardware
+# Galaxy renders these as the Repo and Issue Tracker links on the listing page, so both must
+# resolve publicly.
+repository: https://github.com/EOSL-AI/ansible-eosl
+homepage: https://eosl.ai/
+issues: https://github.com/EOSL-AI/ansible-eosl/issues
+build_ignore:
+  - .DS_Store
+  - "*.pyc"
+  - __pycache__

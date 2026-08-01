@@ -1,0 +1,99 @@
+name: ci
+
+# CI for the PUBLIC standalone repo (EOSL-AI/ansible-eosl), where this directory is the repo root.
+#
+# It is inert inside the EOSL monorepo — GitHub only reads .github/workflows/ at the repository root,
+# and there this file sits under ansible-eosl/. The monorepo's own equivalent is
+# .github/workflows/ansible-collection.yml, which does the same checks with an ansible-eosl/ prefix.
+# Two files because there are two repository roots, not two definitions of anything: the assertions
+# below must stay identical to the monorepo job's. Change one, change the other.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Weekly. The acceptance test asserts a live answer from eosl.ai, so this also catches the data
+    # source moving or going away — which a push-only trigger never would.
+    - cron: "17 6 * * 1"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ansible: ["2.15", "2.17"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ansible-core ${{ matrix.ansible }}
+        run: |
+          python -m pip install --upgrade pip
+          pip install "ansible-core~=${{ matrix.ansible }}.0" pytest pyyaml
+
+      - name: Unit tests (pure logic, no ansible needed)
+        run: pytest tests/unit/ -q
+
+      - name: Build the collection
+        run: ansible-galaxy collection build --force -v
+
+      - name: Install the built artifact
+        run: ansible-galaxy collection install ./eosl-lifecycle-*.tar.gz --force
+
+      - name: Documentation renders (catches malformed DOCUMENTATION blocks)
+        run: |
+          ansible-doc -t module eosl.lifecycle.part_info
+          ansible-doc -t lookup eosl.lifecycle.eosl
+
+      - name: Module runs against live data and returns the expected answer
+        # Acceptance by reproduction: assert a known-good record, not merely "it exited 0".
+        # `tee`, not `>` — redirecting stdout to a file once hid the module's own error and left
+        # only "exit code 2" in the log, a diagnostic that proved nothing.
+        run: |
+          set -uo pipefail
+          ansible localhost -m eosl.lifecycle.part_info \
+            -a "part_numbers=WS-C3850-24T-L,NOT-A-REAL-SKU" -o 2>&1 | tee out.txt
+          rc=${PIPESTATUS[0]}
+          echo "--- ansible exit code: $rc ---"
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::the part_info module failed; its output is above"
+            exit 1
+          fi
+          python - <<'PY'
+          import json
+          raw = open("out.txt").read()
+          payload = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+          rec = payload["parts"]["WS-C3850-24T-L"]
+          assert rec is not None, "known part did not resolve"
+          assert rec["end_of_service_life"] == "2025-10", rec["end_of_service_life"]
+          assert rec["status"] == "unsupported", rec["status"]
+          assert rec["source_url"].startswith("https://www.cisco.com/"), rec["source_url"]
+          # The negative half: a fake part must be reported unmatched, never guessed at.
+          assert payload["parts"]["NOT-A-REAL-SKU"] is None
+          assert "NOT-A-REAL-SKU" in payload["unmatched"]
+          # `results` is reserved by Ansible; if it reappears the return key regressed.
+          assert "results" not in payload and "ansible_module_results" not in payload
+          assert payload["summary"]["unsupported_part_numbers"] == ["WS-C3850-24T-L"]
+          print("module acceptance OK:", rec["family"], rec["end_of_service_life"])
+          PY
+
+      - name: Lookup plugin runs
+        run: |
+          set -euo pipefail
+          ansible localhost -m ansible.builtin.debug \
+            -a "msg={{ lookup('eosl.lifecycle.eosl', 'WS-C3850-24T-L').status }}" -o | tee lk.txt
+          grep -q "unsupported" lk.txt
+
+      - name: ansible-test sanity
+        run: |
+          # ansible-test requires the collection to sit under ansible_collections/<ns>/<name>/
+          root="${RUNNER_TEMP}/ac/ansible_collections/eosl/lifecycle"
+          mkdir -p "$root"
+          cp -r . "$root"/
+          cd "$root"
+          ansible-test sanity --docker -v --color || ansible-test sanity -v --color

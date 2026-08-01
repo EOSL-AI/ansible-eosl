@@ -1,0 +1,9 @@
+---
+# The collection is Python 3 only. Without this, ansible-test runs its `import` sanity test under
+# Python 2.7 and fails on `from urllib.error import ...` — a Python 3 stdlib path.
+#
+# The alternative would be ansible.module_utils.six.moves.urllib.error, which is a lazy import shim
+# the AnsiballZ payload builder cannot always resolve statically. ansible-core 2.15+ dropped
+# Python 2.7 targets, so declaring the requirement is the honest fix rather than reintroducing six.
+modules:
+  python_requires: ">=3.6"
