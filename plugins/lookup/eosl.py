@@ -86,7 +86,7 @@ _raw:
 from ansible.errors import AnsibleError, AnsibleLookupError
 from ansible.plugins.lookup import LookupBase
 
-from ansible_collections.eosl.lifecycle.plugins.module_utils.eosl import EoslError, fetch_lookup
+from ansible_collections.eosl.lifecycle.plugins.module_utils.eosl import EoslError, fetch_aliases, fetch_lookup
 from ansible_collections.eosl.lifecycle.plugins.module_utils.eosl_match import (
     build_index,
     match,
@@ -109,11 +109,16 @@ class LookupModule(LookupBase):
         except EoslError as e:
             raise AnsibleError("eosl lookup: %s" % e)
 
+        aliases = fetch_aliases(
+            api_url=self.get_option("api_url"),
+            timeout=self.get_option("timeout"),
+            validate_certs=self.get_option("validate_certs"),
+        )
         exact, loose_index = build_index(skus)
 
         out = []
         for term in terms:
-            rec = match(term, vendor, exact, loose_index)
+            rec = match(term, vendor, exact, loose_index, aliases)
             if rec is None:
                 if on_missing == "error":
                     raise AnsibleLookupError(

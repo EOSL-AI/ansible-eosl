@@ -8,8 +8,15 @@ its manufacturer, and when does that stop?**
 
 Every date this collection returns comes from the manufacturer's own end-of-life bulletin, and the
 URL of that bulletin is returned alongside it. Nothing is estimated, modelled or inferred. Data comes
-from [EOSL.ai](https://eosl.ai/), which tracks 1,100+ hardware families and 6,000+ part numbers
-across 10 manufacturers, refreshed weekly.
+from [EOSL.ai](https://eosl.ai/), refreshed weekly — see the
+[live coverage figures](https://eosl.ai/database/) for the current product, part-number and
+manufacturer counts.
+
+<!-- Deliberately no counts here. This paragraph read "1,100+ hardware families and 6,000+ part
+     numbers across 10 manufacturers" for weeks after the real figures passed double that. A README
+     is written once and never re-read, so a number in one rots silently and understates the very
+     thing it is there to sell. `pipeline/stat-claims-check.js` now scans this file. -->
+
 
 - **No API key, no account, no rate limit.**
 - **No Python dependencies** beyond ansible-core itself.

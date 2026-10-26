@@ -2,9 +2,24 @@
 
 All notable changes to the `eosl.lifecycle` collection.
 
-## 1.0.0 — unreleased
+## 1.1.0
 
-Initial release. Not yet published to Ansible Galaxy.
+### Added
+
+- Variant aliases: after exact, loose and Fortinet short-code matching, parts resolve through EOSL.ai's
+  vetted alias table (`/data/aliases.json`), fetched once per run and optional. Vendor packaging
+  variants now find their record: Juniper `EX4300-48T-TAA`, Cisco `ASA5506`, Arista `DCS-7010TX-48-DC-R`,
+  Meraki `MR36-HW`. Every alias is admitted only when all records it could mean share vendor and dates,
+  and short or cross-vendor keys resolve only when a `vendor` is given.
+
+### Fixed
+
+- A loose key shared by two different products no longer resolves to whichever came first (Palo Alto
+  `GP-100` against Dell `GP100`).
+
+## 1.0.0
+
+Initial release, published to Ansible Galaxy.
 
 ### Added
 

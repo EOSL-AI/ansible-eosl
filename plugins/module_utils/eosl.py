@@ -95,6 +95,30 @@ def fetch_lookup(api_url=DEFAULT_API_URL, timeout=30, use_cache=True, validate_c
     return skus
 
 
+def fetch_aliases(api_url=DEFAULT_API_URL, timeout=30, validate_certs=True):
+    """Fetch https://eosl.ai/data/aliases.json (variant aliases, HISTORY §82), or None.
+
+    The URL is the lookup URL with lookup.json replaced by aliases.json. Optional by design: any
+    failure returns None and matching proceeds exactly as it did before the table existed.
+    """
+    url = api_url.replace("lookup.json", "aliases.json")
+    if url == api_url:
+        return None
+    if url in _CACHE:
+        return _CACHE[url]
+    try:
+        raw = open_url(url, headers={"Accept": "application/json", "User-Agent": USER_AGENT},
+                       timeout=timeout, validate_certs=validate_certs).read()
+        if raw[:2] == b"\x1f\x8b":
+            raw = gzip.GzipFile(fileobj=io.BytesIO(raw)).read()
+        data = json.loads(raw.decode("utf-8"))
+        al = {"open": data.get("open") or {}, "gated": data.get("gated") or {}}
+    except Exception:  # noqa: BLE001 - optional data; never fail a play on it
+        al = None
+    _CACHE[url] = al
+    return al
+
+
 def resolve_many(parts, vendor=None, api_url=DEFAULT_API_URL, timeout=30, validate_certs=True):
     """Resolve an iterable of part numbers. Returns (results, unmatched).
 
@@ -102,13 +126,14 @@ def resolve_many(parts, vendor=None, api_url=DEFAULT_API_URL, timeout=30, valida
     against their own inventory without re-normalising.
     """
     skus = fetch_lookup(api_url=api_url, timeout=timeout, validate_certs=validate_certs)
+    aliases = fetch_aliases(api_url=api_url, timeout=timeout, validate_certs=validate_certs)
     exact, loose_index = build_index(skus)
     results, unmatched = {}, []
     for p in parts:
         if p is None or str(p).strip() == "":
             continue
         key = str(p)
-        rec = match(key, vendor, exact, loose_index)
+        rec = match(key, vendor, exact, loose_index, aliases)
         if rec is None:
             unmatched.append(key)
             results[key] = None
