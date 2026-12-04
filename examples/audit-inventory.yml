@@ -1,6 +1,6 @@
 ---
 # Audit the distinct models in an inventory against vendor lifecycle data.
-# EOSL.ai checks 25 part numbers a request and up to 250 a day per address.
+# EOSL.ai checks 25 part numbers a request, up to a daily allowance per key (per address without one).
 #
 # Run:  ansible-playbook -i inventory.ini examples/audit-inventory.yml
 #

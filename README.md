@@ -18,8 +18,8 @@ manufacturer counts.
      thing it is there to sell. `pipeline/stat-claims-check.js` now scans this file. -->
 
 
-- **An EOSL.ai API key from 1 March 2027.** Get one at https://eosl.ai/api/#key (an email address;
-  the key appears on screen) and set `api_key` or `EOSL_API_KEY`. Until then the collection works
+- **An EOSL.ai API key from 1 March 2027.** Get one at https://eosl.ai/api/#key (the key is emailed
+  to the address you give) and set `api_key` or `EOSL_API_KEY`. Until then the collection works
   without one and shows EOSL.ai's notice as a warning. EOSL.ai checks 25 part numbers per request,
   up to a daily allowance per key; cached answers do not count.
 - **No Python dependencies** beyond ansible-core itself.
