@@ -7,7 +7,10 @@ Since 1.2.0 this asks https://eosl.ai/api/v1/check about the part numbers a task
 in one request. Matching happens on the EOSL.ai server. Versions up to 1.1.0 downloaded
 https://eosl.ai/data/lookup.json (the whole database); that file stops being served on 2027-01-31.
 
-EOSL.ai checks lists 25 part numbers at a time, up to 250 a day per address. Answers are cached
+EOSL.ai checks lists 25 part numbers at a time, up to a daily allowance per key (per address without
+one). From 2027-03-01 a list needs an API key (https://eosl.ai/api/#key), sent as the X-EOSL-Key
+header; until then a keyless answer carries a `notice`, collected in NOTICES for the caller to show
+once. Answers are cached
 for the life of the process, so several tasks or lookups in one play do not ask twice. When the
 server refuses or cannot be reached this raises EoslError: a check that could not be made is a
 failed task, never a list of "not found" parts.
@@ -34,10 +37,11 @@ from ansible.module_utils.urls import open_url
 from ansible_collections.eosl.lifecycle.plugins.module_utils.eosl_match import normalise
 
 DEFAULT_API_URL = "https://eosl.ai/api/v1/check"
-USER_AGENT = "ansible-eosl-lifecycle/1.2 (+https://eosl.ai/)"
+USER_AGENT = "ansible-eosl-lifecycle/1.3 (+https://eosl.ai/)"
 BATCH = 25
 
 _CACHE = {}
+NOTICES = []  # EOSL.ai notices seen in this process, each once
 
 
 class EoslError(Exception):
@@ -53,15 +57,18 @@ def check_url(api_url):
     return api_url
 
 
-def _post(items, api_url, timeout, validate_certs):
+def _post(items, api_url, timeout, validate_certs, api_key=None):
     """One request for at most BATCH items. Returns the result rows, in order."""
+    headers = {"Accept": "application/json", "Content-Type": "application/json", "User-Agent": USER_AGENT}
+    if api_key:
+        headers["X-EOSL-Key"] = api_key
     try:
         # No explicit Accept-Encoding: open_url sets its own and decompresses gzip transparently.
         resp = open_url(
             api_url,
             data=json.dumps({"items": items, "records": True}),
             method="POST",
-            headers={"Accept": "application/json", "Content-Type": "application/json", "User-Agent": USER_AGENT},
+            headers=headers,
             timeout=timeout,
             validate_certs=validate_certs,
         )
@@ -97,12 +104,17 @@ def _post(items, api_url, timeout, validate_certs):
             "response from %s did not answer every part number sent; refusing to report a short "
             "answer as 'not found'" % api_url
         )
+    notice = data.get("notice")
+    if notice and notice not in NOTICES:
+        NOTICES.append(notice)
     return rows
 
 
-def check_many(parts, vendor=None, api_url=DEFAULT_API_URL, timeout=30, validate_certs=True, use_cache=True):
+def check_many(parts, vendor=None, api_url=DEFAULT_API_URL, timeout=30, validate_certs=True, use_cache=True,
+               api_key=None):
     """Resolve part numbers to lookup records. Returns {part_as_supplied: record_or_None}."""
     url = check_url(api_url)
+    api_key = (api_key or "").strip() or None
     vendor = (vendor or "").strip()
     out, todo = {}, []
     for p in parts:
@@ -117,7 +129,7 @@ def check_many(parts, vendor=None, api_url=DEFAULT_API_URL, timeout=30, validate
     for i in range(0, len(todo), BATCH):
         chunk = todo[i:i + BATCH]
         items = [dict(part=k, vendor=vendor) if vendor else dict(part=k) for k in chunk]
-        for key, row in zip(chunk, _post(items, url, timeout, validate_certs)):
+        for key, row in zip(chunk, _post(items, url, timeout, validate_certs, api_key)):
             rec = row.get("record") if row.get("found") else None
             out[key] = rec
             if use_cache:
@@ -125,13 +137,14 @@ def check_many(parts, vendor=None, api_url=DEFAULT_API_URL, timeout=30, validate
     return out
 
 
-def resolve_many(parts, vendor=None, api_url=DEFAULT_API_URL, timeout=30, validate_certs=True):
+def resolve_many(parts, vendor=None, api_url=DEFAULT_API_URL, timeout=30, validate_certs=True, api_key=None):
     """Resolve an iterable of part numbers. Returns (results, unmatched).
 
     results maps the part number AS SUPPLIED to a normalised record, so callers can correlate
     against their own inventory without re-normalising.
     """
-    recs = check_many(parts, vendor=vendor, api_url=api_url, timeout=timeout, validate_certs=validate_certs)
+    recs = check_many(parts, vendor=vendor, api_url=api_url, timeout=timeout, validate_certs=validate_certs,
+                      api_key=api_key)
     results, unmatched = {}, []
     for p in parts:
         if p is None or str(p).strip() == "":

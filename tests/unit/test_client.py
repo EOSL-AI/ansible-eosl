@@ -138,3 +138,36 @@ def test_genuinely_gzipped_body_is_decompressed(monkeypatch):
     monkeypatch.setattr(m, "open_url", lambda *a, **k: _resp(buf.getvalue(), {"Content-Encoding": "gzip"}))
     m._CACHE.clear()
     assert m.check_many(["X-1"], use_cache=False)["X-1"]["p"] == "X-1"
+
+
+def _keyed_server(seen, extra=None):
+    def open_url(url, data=None, method=None, headers=None, **kw):
+        seen.append(headers or {})
+        items = json.loads(data)["items"]
+        body = {"results": [{"part": i["part"], "found": False} for i in items]}
+        body.update(extra or {})
+        return _resp(json.dumps(body).encode())
+    return open_url
+
+
+def test_no_key_sends_no_key_header(monkeypatch):
+    seen = []
+    monkeypatch.setattr(m, "open_url", _keyed_server(seen))
+    m.check_many(["NOKEY-1"], use_cache=False)
+    assert "X-EOSL-Key" not in seen[0]
+
+
+def test_key_is_sent_as_a_header(monkeypatch):
+    seen = []
+    monkeypatch.setattr(m, "open_url", _keyed_server(seen))
+    m.check_many(["KEY-1"], use_cache=False, api_key="eosl_0123456789abcdef0123")
+    assert seen[0]["X-EOSL-Key"] == "eosl_0123456789abcdef0123"
+
+
+def test_notice_is_collected_once_and_the_answer_stands(monkeypatch):
+    seen = []
+    del m.NOTICES[:]
+    note = "From 2027-03-01, checking a list needs an API key."
+    monkeypatch.setattr(m, "open_url", _keyed_server(seen, {"notice": note}))
+    out = m.check_many(["N-%d" % i for i in range(30)], use_cache=False)
+    assert len(out) == 30 and m.NOTICES == [note]

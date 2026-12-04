@@ -29,9 +29,18 @@ options:
       - Aliases are gated on this value, so it cannot cross-match between manufacturers.
     type: str
   api_url:
-    description: URL of the EOSL.ai check route. Lists are checked 25 part numbers a request, up to 250 a day per address.
+    description: URL of the EOSL.ai check route. Lists are checked 25 part numbers a request, up to a daily allowance per key (per address without one).
     type: str
     default: https://eosl.ai/api/v1/check
+  api_key:
+    description:
+      - EOSL.ai API key from U(https://eosl.ai/api/#key), sent as the C(X-EOSL-Key) header.
+      - From 1 March 2027 a list check needs a key. Until then a lookup without one works and shows
+        EOSL.ai's notice as a warning.
+    type: str
+    env:
+      - name: EOSL_API_KEY
+    version_added: "1.3.0"
   timeout:
     description: HTTP timeout in seconds.
     type: int
@@ -85,9 +94,12 @@ _raw:
 
 from ansible.errors import AnsibleError, AnsibleLookupError
 from ansible.plugins.lookup import LookupBase
+from ansible.utils.display import Display
 
-from ansible_collections.eosl.lifecycle.plugins.module_utils.eosl import EoslError, check_many
+from ansible_collections.eosl.lifecycle.plugins.module_utils.eosl import NOTICES, EoslError, check_many
 from ansible_collections.eosl.lifecycle.plugins.module_utils.eosl_match import normalise
+
+display = Display()
 
 
 class LookupModule(LookupBase):
@@ -103,10 +115,13 @@ class LookupModule(LookupBase):
                 api_url=self.get_option("api_url"),
                 timeout=self.get_option("timeout"),
                 validate_certs=self.get_option("validate_certs"),
+                api_key=self.get_option("api_key"),
             )
         except EoslError as e:
             # Could not look. Never returned as None, which would read as "not in the database".
             raise AnsibleError("eosl lookup: %s" % e)
+        for n in NOTICES:
+            display.warning("eosl lookup: %s Set api_key or EOSL_API_KEY." % n)
 
         out = []
         for term in terms:

@@ -37,10 +37,18 @@ options:
     type: str
   api_url:
     description:
-      - URL of the EOSL.ai check route. Lists are checked 25 part numbers a request, up to 250 a
-        day per address; past that the task fails with the server's message.
+      - URL of the EOSL.ai check route. Lists are checked 25 part numbers a request, up to a daily
+        allowance per key (per address without one); past that the task fails with the server's message.
     type: str
     default: https://eosl.ai/api/v1/check
+  api_key:
+    description:
+      - EOSL.ai API key from U(https://eosl.ai/api/#key), sent as the C(X-EOSL-Key) header.
+      - From 1 March 2027 a list check needs a key. Until then a task without one works and shows
+        EOSL.ai's notice as a warning.
+      - If not set, the C(EOSL_API_KEY) environment variable is used.
+    type: str
+    version_added: "1.3.0"
   timeout:
     description:
       - HTTP timeout in seconds.
@@ -146,9 +154,10 @@ summary:
       returned: always
 """
 
-from ansible.module_utils.basic import AnsibleModule
+from ansible.module_utils.basic import AnsibleModule, env_fallback
 from ansible_collections.eosl.lifecycle.plugins.module_utils.eosl import (
     DEFAULT_API_URL,
+    NOTICES,
     EoslError,
     resolve_many,
 )
@@ -161,6 +170,7 @@ def main():
             part_numbers=dict(type="list", elements="str", required=True),
             vendor=dict(type="str"),
             api_url=dict(type="str", default=DEFAULT_API_URL),
+            api_key=dict(type="str", no_log=True, fallback=(env_fallback, ["EOSL_API_KEY"])),
             timeout=dict(type="int", default=30),
             validate_certs=dict(type="bool", default=True),
         ),
@@ -174,9 +184,12 @@ def main():
             api_url=module.params["api_url"],
             timeout=module.params["timeout"],
             validate_certs=module.params["validate_certs"],
+            api_key=module.params["api_key"],
         )
     except EoslError as e:
         module.fail_json(msg=str(e))
+    for n in NOTICES:
+        module.warn("%s Set api_key or EOSL_API_KEY." % n)
 
     counts, unsupported = summarise(results)
     module.exit_json(

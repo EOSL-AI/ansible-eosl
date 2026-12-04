@@ -2,6 +2,17 @@
 
 All notable changes to the `eosl.lifecycle` collection.
 
+## 1.3.0
+
+### Added
+
+- An `api_key` option on `eosl.lifecycle.part_info` and the `eosl.lifecycle.eosl` lookup, also read
+  from the `EOSL_API_KEY` environment variable. It is sent as an `X-EOSL-Key` header. From
+  1 March 2027 EOSL.ai needs a key to check a list of part numbers; get one at
+  https://eosl.ai/api/#key. Until then a run without a key works and shows EOSL.ai's notice as a
+  warning. From that date, without a key, the task fails with the server's message; it never returns
+  unchecked parts as `unmatched`.
+
 ## 1.2.0
 
 ### Changed

@@ -18,8 +18,10 @@ manufacturer counts.
      thing it is there to sell. `pipeline/stat-claims-check.js` now scans this file. -->
 
 
-- **No API key and no account.** EOSL.ai checks 25 part numbers per request and up to 250 a
-  day per address; cached answers do not count.
+- **An EOSL.ai API key from 1 March 2027.** Get one at https://eosl.ai/api/#key (an email address;
+  the key appears on screen) and set `api_key` or `EOSL_API_KEY`. Until then the collection works
+  without one and shows EOSL.ai's notice as a warning. EOSL.ai checks 25 part numbers per request,
+  up to a daily allowance per key; cached answers do not count.
 - **No Python dependencies** beyond ansible-core itself.
 - **One HTTP request per 25 part numbers** a task names.
 - The collection is GPL-3.0-or-later, the standard licence for Ansible modules. Use of the
@@ -56,7 +58,7 @@ ok: [localhost] => {
 
 ## The actual use case: audit an inventory
 
-The part numbers go out 25 to a request. EOSL.ai checks up to a daily allowance per address (the current figure is on https://eosl.ai/api/), so
+The part numbers go out 25 to a request. EOSL.ai checks up to a daily allowance per key, or per address without one (the current figure is on https://eosl.ai/api/), so
 check the distinct models in the fleet, not every device. Past the allowance the task fails with the
 server's message; it never reports unchecked parts as unmatched.
 
@@ -93,6 +95,7 @@ server's message; it never reports unchecked parts as unmatched.
 | `part_numbers` | list | *required* | Part numbers to look up |
 | `vendor` | str | | Enables vendor-specific SKU alias expansion (see below) |
 | `api_url` | str | `https://eosl.ai/api/v1/check` | The EOSL.ai check route |
+| `api_key` | str | `EOSL_API_KEY` env | EOSL.ai API key, sent as `X-EOSL-Key`; needed for list checks from 1 March 2027 |
 | `timeout` | int | `30` | HTTP timeout in seconds |
 | `validate_certs` | bool | `true` | TLS certificate validation |
 
@@ -131,7 +134,7 @@ url: https://eosl.ai/system/cisco-catalyst-3850/
     fail_msg: "{{ model }} is past vendor end of service life"
 ```
 
-Options: `vendor`, `api_url`, `timeout`, `validate_certs`, and `on_missing`
+Options: `vendor`, `api_url`, `api_key`, `timeout`, `validate_certs`, and `on_missing`
 (`null` — default, `skip`, or `error`).
 
 ## How part numbers are matched
