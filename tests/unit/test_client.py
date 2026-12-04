@@ -29,49 +29,10 @@ m = pytest.importorskip(
 )
 
 
-def test_fetch_rejects_an_empty_body_instead_of_reporting_no_results(monkeypatch):
-    """A 200 with a truncated body deleted 124 families from this database once. It must be an error.
+import json  # noqa: E402
 
-    This test would pass trivially if fetch_lookup returned [] on an empty payload, so it asserts
-    the raise — the gate has to be able to go red.
-    """
-    class FakeResp:
-        headers = {}
+REC = {"p": "X-1", "s": "x", "v": "V", "f": "F", "eol": "2025-10"}
 
-        def read(self):
-            return b'{"skus": []}'
-
-    monkeypatch.setattr(m, "open_url", lambda *a, **k: FakeResp())
-    m._CACHE.clear()
-    with pytest.raises(m.EoslError) as e:
-        m.fetch_lookup(api_url="https://example.invalid/lookup.json", use_cache=False)
-    assert "no part numbers" in str(e.value)
-
-
-def test_fetch_parses_a_good_body_and_caches(monkeypatch):
-    """The other half: the same code path must succeed on real-shaped input."""
-    calls = {"n": 0}
-
-    class FakeResp:
-        headers = {}
-
-        def read(self):
-            calls["n"] += 1
-            return b'{"skus": [{"p": "X-1", "s": "x", "v": "V", "f": "F"}]}'
-
-    monkeypatch.setattr(m, "open_url", lambda *a, **k: FakeResp())
-    m._CACHE.clear()
-    url = "https://example.invalid/lookup.json"
-    assert m.fetch_lookup(api_url=url)[0]["p"] == "X-1"
-    m.fetch_lookup(api_url=url)          # served from cache
-    assert calls["n"] == 1
-    m._CACHE.clear()
-
-
-# --- transport encoding -------------------------------------------------------------------------
-# Regression tests for the CI failure "Not a gzipped file (b'17')". ansible's open_url decompresses
-# gzip transparently BUT leaves Content-Encoding: gzip on the response, so the header is not
-# evidence about the bytes. Both of these must pass; the header is deliberately a lie in the first.
 
 def _resp(body, headers=None):
     class FakeResp:
@@ -84,31 +45,96 @@ def _resp(body, headers=None):
     return FakeResp()
 
 
-GOOD = b'{"skus": [{"p": "X-1", "s": "x", "v": "V", "f": "F"}]}'
+def _server(calls):
+    """A stand-in for open_url that answers like /api/v1/check and records what it was sent."""
+    def open_url(url, data=None, method=None, **kw):
+        items = json.loads(data)["items"]
+        calls.append({"url": url, "method": method, "items": items})
+        rows = [{"part": i["part"], "found": True, "record": REC} if i["part"] == "X-1"
+                else {"part": i["part"], "found": False} for i in items]
+        return _resp(json.dumps({"results": rows}).encode())
+    return open_url
+
+
+def test_asks_the_check_route_and_caches(monkeypatch):
+    calls = []
+    monkeypatch.setattr(m, "open_url", _server(calls))
+    m._CACHE.clear()
+    results, unmatched = m.resolve_many(["X-1", "NOPE"], vendor="V")
+    assert results["X-1"]["end_of_service_life"] == "2025-10" and results["NOPE"] is None
+    assert unmatched == ["NOPE"]
+    assert calls[0]["url"] == "https://eosl.ai/api/v1/check" and calls[0]["method"] == "POST"
+    assert calls[0]["items"] == [{"part": "X-1", "vendor": "V"}, {"part": "NOPE", "vendor": "V"}]
+    m.resolve_many(["X-1", "NOPE"], vendor="V")      # served from cache
+    assert len(calls) == 1
+    m._CACHE.clear()
+
+
+def test_sends_25_to_a_request(monkeypatch):
+    calls = []
+    monkeypatch.setattr(m, "open_url", _server(calls))
+    m._CACHE.clear()
+    m.check_many(["P%d" % i for i in range(60)])
+    assert [len(c["items"]) for c in calls] == [25, 25, 10]
+    m._CACHE.clear()
+
+
+def test_an_old_lookup_json_address_is_translated(monkeypatch):
+    calls = []
+    monkeypatch.setattr(m, "open_url", _server(calls))
+    m._CACHE.clear()
+    m.check_many(["X-1"], api_url="https://mirror.example/data/lookup.json")
+    assert calls[0]["url"] == "https://mirror.example/api/v1/check"
+    m._CACHE.clear()
+
+
+def test_a_short_answer_is_an_error_not_unmatched(monkeypatch):
+    """A 200 with a truncated body deleted 124 families from this database once. It must be an error.
+
+    This test would pass trivially if a short answer were read as "not found", so it asserts the
+    raise: the gate has to be able to go red.
+    """
+    for body in (b'{"results": []}', b'{}', b'[]'):
+        monkeypatch.setattr(m, "open_url", lambda *a, **k: _resp(body))
+        m._CACHE.clear()
+        with pytest.raises(m.EoslError) as e:
+            m.check_many(["X-1"], use_cache=False)
+        assert "did not answer every part number" in str(e.value)
+
+
+def test_the_daily_limit_fails_with_the_servers_sentence(monkeypatch):
+    import io
+    from urllib.error import HTTPError
+    msg = "This address has checked 250 of 250 part numbers today."
+
+    def refuse(*a, **k):
+        raise HTTPError("u", 429, "limit", {}, io.BytesIO(json.dumps({"message": msg}).encode()))
+    monkeypatch.setattr(m, "open_url", refuse)
+    m._CACHE.clear()
+    with pytest.raises(m.EoslError) as e:
+        m.resolve_many(["X-1"])
+    assert msg in str(e.value)
+
+
+# Regression tests for the CI failure "Not a gzipped file (b'17')". ansible's open_url decompresses
+# gzip transparently BUT leaves Content-Encoding: gzip on the response, so the header is not
+# evidence about the bytes. Both of these must pass; the header is deliberately a lie in the first.
+
+GOOD = json.dumps({"results": [{"part": "X-1", "found": True, "record": REC}]}).encode()
 
 
 def test_plain_body_with_a_lying_gzip_header_is_parsed(monkeypatch):
-    """The exact CI failure: decompressed body, Content-Encoding still says gzip."""
     monkeypatch.setattr(m, "open_url", lambda *a, **k: _resp(GOOD, {"Content-Encoding": "gzip"}))
     m._CACHE.clear()
-    assert m.fetch_lookup(api_url="https://example.invalid/a.json", use_cache=False)[0]["p"] == "X-1"
+    assert m.check_many(["X-1"], use_cache=False)["X-1"]["p"] == "X-1"
 
 
 def test_genuinely_gzipped_body_is_decompressed(monkeypatch):
-    """The other half: if a body really is gzipped, it must still be read."""
-    import gzip as _gz
-    import io as _io
-
-    buf = _io.BytesIO()
-    with _gz.GzipFile(fileobj=buf, mode="wb") as fh:
+    import gzip
+    import io
+    buf = io.BytesIO()
+    with gzip.GzipFile(fileobj=buf, mode="wb") as fh:
         fh.write(GOOD)
     monkeypatch.setattr(m, "open_url", lambda *a, **k: _resp(buf.getvalue(), {"Content-Encoding": "gzip"}))
     m._CACHE.clear()
-    assert m.fetch_lookup(api_url="https://example.invalid/b.json", use_cache=False)[0]["p"] == "X-1"
-
-
-def test_body_with_no_encoding_header_at_all_is_parsed(monkeypatch):
-    monkeypatch.setattr(m, "open_url", lambda *a, **k: _resp(GOOD))
-    m._CACHE.clear()
-    assert m.fetch_lookup(api_url="https://example.invalid/c.json", use_cache=False)[0]["p"] == "X-1"
-    m._CACHE.clear()
+    assert m.check_many(["X-1"], use_cache=False)["X-1"]["p"] == "X-1"

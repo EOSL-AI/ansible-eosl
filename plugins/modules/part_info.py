@@ -37,9 +37,10 @@ options:
     type: str
   api_url:
     description:
-      - URL of the lifecycle lookup document. Override only to point at a mirror or a pinned copy.
+      - URL of the EOSL.ai check route. Lists are checked 25 part numbers a request, up to 250 a
+        day per address; past that the task fails with the server's message.
     type: str
-    default: https://eosl.ai/data/lookup.json
+    default: https://eosl.ai/api/v1/check
   timeout:
     description:
       - HTTP timeout in seconds.

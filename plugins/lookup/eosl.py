@@ -29,9 +29,9 @@ options:
       - Aliases are gated on this value, so it cannot cross-match between manufacturers.
     type: str
   api_url:
-    description: URL of the lifecycle lookup document.
+    description: URL of the EOSL.ai check route. Lists are checked 25 part numbers a request, up to 250 a day per address.
     type: str
-    default: https://eosl.ai/data/lookup.json
+    default: https://eosl.ai/api/v1/check
   timeout:
     description: HTTP timeout in seconds.
     type: int
@@ -86,12 +86,8 @@ _raw:
 from ansible.errors import AnsibleError, AnsibleLookupError
 from ansible.plugins.lookup import LookupBase
 
-from ansible_collections.eosl.lifecycle.plugins.module_utils.eosl import EoslError, fetch_aliases, fetch_lookup
-from ansible_collections.eosl.lifecycle.plugins.module_utils.eosl_match import (
-    build_index,
-    match,
-    normalise,
-)
+from ansible_collections.eosl.lifecycle.plugins.module_utils.eosl import EoslError, check_many
+from ansible_collections.eosl.lifecycle.plugins.module_utils.eosl_match import normalise
 
 
 class LookupModule(LookupBase):
@@ -101,24 +97,20 @@ class LookupModule(LookupBase):
         on_missing = self.get_option("on_missing")
 
         try:
-            skus = fetch_lookup(
+            recs = check_many(
+                terms,
+                vendor=vendor,
                 api_url=self.get_option("api_url"),
                 timeout=self.get_option("timeout"),
                 validate_certs=self.get_option("validate_certs"),
             )
         except EoslError as e:
+            # Could not look. Never returned as None, which would read as "not in the database".
             raise AnsibleError("eosl lookup: %s" % e)
-
-        aliases = fetch_aliases(
-            api_url=self.get_option("api_url"),
-            timeout=self.get_option("timeout"),
-            validate_certs=self.get_option("validate_certs"),
-        )
-        exact, loose_index = build_index(skus)
 
         out = []
         for term in terms:
-            rec = match(term, vendor, exact, loose_index, aliases)
+            rec = recs.get(str(term))
             if rec is None:
                 if on_missing == "error":
                     raise AnsibleLookupError(

@@ -2,6 +2,18 @@
 
 All notable changes to the `eosl.lifecycle` collection.
 
+## 1.2.0
+
+### Changed
+
+- The collection now asks `https://eosl.ai/api/v1/check` about the part numbers a task names, 25 in one
+  request, and matching happens on the EOSL.ai server. Versions up to 1.1.0 downloaded
+  `https://eosl.ai/data/lookup.json`, which stops being served on 31 January 2027. Upgrade before then.
+- EOSL.ai checks up to a daily allowance per address (the current figure is on https://eosl.ai/api/). Past that, or when the server cannot be
+  reached, the task fails with the server's message. It never returns unchecked parts as `unmatched`.
+- An `api_url` still set to the old `.../data/lookup.json` address is translated to the check route on
+  the same site.
+
 ## 1.1.0
 
 ### Added

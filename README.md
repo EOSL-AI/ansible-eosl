@@ -18,11 +18,12 @@ manufacturer counts.
      thing it is there to sell. `pipeline/stat-claims-check.js` now scans this file. -->
 
 
-- **No API key, no account, no rate limit.**
+- **No API key and no account.** EOSL.ai checks 25 part numbers per request and up to 250 a
+  day per address; cached answers do not count.
 - **No Python dependencies** beyond ansible-core itself.
-- **One HTTP request per run**, however many part numbers you check.
-- Data is [CC BY 4.0](https://eosl.ai/dataset/); the collection is GPL-3.0-or-later,
-  the standard licence for Ansible modules.
+- **One HTTP request per 25 part numbers** a task names.
+- The collection is GPL-3.0-or-later, the standard licence for Ansible modules. Use of the
+  EOSL.ai API is covered by its [acceptable use page](https://eosl.ai/aup/).
 
 ## Install
 
@@ -55,7 +56,9 @@ ok: [localhost] => {
 
 ## The actual use case: audit an inventory
 
-One request covers the whole fleet, so this scales to thousands of devices.
+The part numbers go out 25 to a request. EOSL.ai checks up to a daily allowance per address (the current figure is on https://eosl.ai/api/), so
+check the distinct models in the fleet, not every device. Past the allowance the task fails with the
+server's message; it never reports unchecked parts as unmatched.
 
 ```yaml
 - name: Gather model numbers from network devices
@@ -89,7 +92,7 @@ One request covers the whole fleet, so this scales to thousands of devices.
 |---|---|---|---|
 | `part_numbers` | list | *required* | Part numbers to look up |
 | `vendor` | str | | Enables vendor-specific SKU alias expansion (see below) |
-| `api_url` | str | `https://eosl.ai/data/lookup.json` | Override to use a mirror or pinned copy |
+| `api_url` | str | `https://eosl.ai/api/v1/check` | The EOSL.ai check route |
 | `timeout` | int | `30` | HTTP timeout in seconds |
 | `validate_certs` | bool | `true` | TLS certificate validation |
 
@@ -167,13 +170,15 @@ so both integrations resolve a given part number identically.
 
 ansible-core 2.15 or newer. No collections or Python packages beyond it.
 
-Outbound HTTPS to `eosl.ai` is needed. For air-gapped use, mirror
-`https://eosl.ai/data/lookup.json` and point `api_url` at your copy — the data is CC BY 4.0.
+Outbound HTTPS to `eosl.ai` is needed from wherever the module runs.
+
+**Upgrading from 1.1.x:** versions up to 1.1.0 downloaded `https://eosl.ai/data/lookup.json`, which stops
+being served on 31 January 2027. Upgrade before then.
 
 ## Links
 
 - Data source and API: <https://eosl.ai/api/>
-- Open dataset (CC BY 4.0): <https://eosl.ai/dataset/>
+- Acceptable use of the API: <https://eosl.ai/aup/>
 - How the data is sourced: <https://eosl.ai/about/>
 - NetBox plugin: <https://github.com/Kranny36/netbox-eosl>
 - Source & issues: <https://github.com/EOSL-AI/ansible-eosl>
